@@ -6,7 +6,7 @@ import { generatedQuestions } from './data/generatedPracticeExams'
 import { exportTermsCsv, importTermsCsv, terminologyCsvHeader } from './lib/csv'
 import { loadAppData, requestPersistentStorage, saveAppData, validateBackup } from './lib/database'
 import { answersAreCorrect, calculateSubjectAreaInsights, filterQuestions, filterTerms, generateBalancedExam, generatedExamDurationSeconds, generatedExamQuestionCount, sortCategories, sortTerms, toggleAnswerSelection, type TermSortOrder } from './lib/study'
-import type { AppData, Category, Certification, ExamAttempt, InProgressExam, Question, Term } from './lib/types'
+import type { AppData, Category, Certification, ExamAttempt, ExamMode, InProgressExam, Question, Term } from './lib/types'
 import { themes } from './lib/types'
 
 type View = 'dashboard' | 'glossary' | 'flashcards' | 'exams' | 'settings'
@@ -337,13 +337,28 @@ function TermForm({ editing, categories, onSubmit, onCancel }: { editing: Term |
   </aside>
 }
 
-type ExamSession = { questions: Question[]; answers: Record<string, string[]>; flaggedQuestionIds: string[]; startedAt: string }
+type ExamSession = {
+  questions: Question[]
+  answers: Record<string, string[]>
+  flaggedQuestionIds: string[]
+  startedAt: string
+  mode: ExamMode
+  currentQuestionIndex: number
+  revealedQuestionIds: string[]
+}
 
 function restoreSession(savedExam: InProgressExam | undefined, questions: Question[]): ExamSession | null {
   if (!savedExam) return null
   const questionById = new Map(questions.map((question) => [question.id, question]))
   const restored = savedExam.questionIds.flatMap((id) => questionById.get(id) ?? [])
-  return restored.length ? { ...savedExam, questions: restored } : null
+  if (!restored.length) return null
+  return {
+    ...savedExam,
+    questions: restored,
+    mode: savedExam.mode ?? 'timed',
+    currentQuestionIndex: Math.min(Math.max(savedExam.currentQuestionIndex ?? 0, 0), restored.length - 1),
+    revealedQuestionIds: savedExam.revealedQuestionIds ?? [],
+  }
 }
 
 function PracticeExams({ questions, certificationId, savedExam, onExamChange, onSaveAttempt }: { questions: Question[]; certificationId: string; savedExam?: InProgressExam; onExamChange: (exam: InProgressExam | undefined) => void; onSaveAttempt: (attempt: ExamAttempt) => void }) {
@@ -355,18 +370,27 @@ function PracticeExams({ questions, certificationId, savedExam, onExamChange, on
 
   function setSession(next: ExamSession) {
     setSessionState(next)
-    onExamChange({ certificationId, questionIds: next.questions.map((question) => question.id), answers: next.answers, flaggedQuestionIds: next.flaggedQuestionIds, startedAt: next.startedAt })
+    onExamChange({
+      certificationId,
+      mode: next.mode,
+      questionIds: next.questions.map((question) => question.id),
+      answers: next.answers,
+      flaggedQuestionIds: next.flaggedQuestionIds,
+      startedAt: next.startedAt,
+      currentQuestionIndex: next.currentQuestionIndex,
+      revealedQuestionIds: next.revealedQuestionIds,
+    })
   }
 
   useEffect(() => {
-    if (!session) return
+    if (!session || session.mode !== 'timed') return
     const updateRemaining = () => {
       const remaining = Math.max(0, generatedExamDurationSeconds - Math.floor((Date.now() - new Date(session.startedAt).getTime()) / 1000))
       setRemainingSeconds(remaining)
       if (remaining === 0 && !submissionStarted.current) {
         submissionStarted.current = true
         const score = session.questions.filter((question) => answersAreCorrect(session.answers[question.id], question.correctOptionIds)).length
-        const attempt: ExamAttempt = { id: createId('attempt'), certificationId, questionIds: session.questions.map((question) => question.id), answers: session.answers, flaggedQuestionIds: session.flaggedQuestionIds, startedAt: session.startedAt, completedAt: now(), score, total: session.questions.length }
+        const attempt: ExamAttempt = { id: createId('attempt'), certificationId, mode: session.mode, questionIds: session.questions.map((question) => question.id), answers: session.answers, flaggedQuestionIds: session.flaggedQuestionIds, startedAt: session.startedAt, completedAt: now(), score, total: session.questions.length }
         onSaveAttempt(attempt)
         setResult(attempt)
       }
@@ -376,8 +400,8 @@ function PracticeExams({ questions, certificationId, savedExam, onExamChange, on
     return () => window.clearInterval(interval)
   }, [certificationId, onSaveAttempt, session])
 
-  function start() {
-    setSession({ questions: generateBalancedExam(questions), answers: {}, flaggedQuestionIds: [], startedAt: now() })
+  function start(mode: ExamMode) {
+    setSession({ questions: generateBalancedExam(questions), answers: {}, flaggedQuestionIds: [], startedAt: now(), mode, currentQuestionIndex: 0, revealedQuestionIds: [] })
     setResult(null)
     setRemainingSeconds(generatedExamDurationSeconds)
     submissionStarted.current = false
@@ -401,35 +425,65 @@ function PracticeExams({ questions, certificationId, savedExam, onExamChange, on
     if (!session || submissionStarted.current) return
     submissionStarted.current = true
     const score = session.questions.filter((question) => answersAreCorrect(session.answers[question.id], question.correctOptionIds)).length
-    const attempt: ExamAttempt = { id: createId('attempt'), certificationId, questionIds: session.questions.map((question) => question.id), answers: session.answers, flaggedQuestionIds: session.flaggedQuestionIds, startedAt: session.startedAt, completedAt: now(), score, total: session.questions.length }
+    const attempt: ExamAttempt = { id: createId('attempt'), certificationId, mode: session.mode, questionIds: session.questions.map((question) => question.id), answers: session.answers, flaggedQuestionIds: session.flaggedQuestionIds, startedAt: session.startedAt, completedAt: now(), score, total: session.questions.length }
     onSaveAttempt(attempt)
     setResult(attempt)
+  }
+
+  function checkAnswer(questionId: string) {
+    if (!session || session.revealedQuestionIds.includes(questionId) || !session.answers[questionId]?.length) return
+    setSession({ ...session, revealedQuestionIds: [...session.revealedQuestionIds, questionId] })
+  }
+
+  function nextQuestion() {
+    if (!session) return
+    if (session.currentQuestionIndex === session.questions.length - 1) {
+      submit()
+      return
+    }
+    setSession({ ...session, currentQuestionIndex: session.currentQuestionIndex + 1 })
   }
 
   const restoredSession = restoreSession(savedExam, questions)
 
   if (result) return <ExamResults attempt={result} questions={sessionQuestions} onBack={() => { setResult(null); setSessionState(null) }} />
-  if (session) return <section className="exam-session"><div className="page-heading"><div><p className="eyebrow">Time remaining: {Math.floor(remainingSeconds / 60)}:{String(remainingSeconds % 60).padStart(2, '0')}</p><h1>75-question practice exam</h1><p className="helper">{Object.keys(session.answers).length}/75 answered · {session.flaggedQuestionIds.length} flagged for review · Progress saves automatically</p></div><div className="actions"><button type="button" onClick={() => { if (window.confirm('Discard this exam? Your answers will not be scored.')) { setSessionState(null); onExamChange(undefined) } }}>Discard exam</button><button type="button" className="primary" onClick={submit}>Submit answers</button></div></div>
-    {session.questions.map((question, index) => { const selected = session.answers[question.id] ?? []; const selectionLimit = question.correctOptionIds.length; return <article className="question-card" key={question.id}><div className="question-heading"><div><p className="eyebrow">{question.subjectArea}</p><h2>{index + 1}. {question.prompt}</h2></div><button type="button" className={session.flaggedQuestionIds.includes(question.id) ? 'flagged' : ''} onClick={() => toggleFlag(question.id)} aria-pressed={session.flaggedQuestionIds.includes(question.id)}>{session.flaggedQuestionIds.includes(question.id) ? 'Flagged for review' : 'Flag for review'}</button></div><p className="helper">{selectionLimit === 1 ? 'Choose one answer.' : `Choose ${selectionLimit} answers.`}</p>
-      {question.options.map((option) => { const isSelected = selected.includes(option.id); return <label className="option" key={option.id}><input type={selectionLimit === 1 ? 'radio' : 'checkbox'} name={question.id} checked={isSelected} disabled={selectionLimit > 1 && !isSelected && selected.length >= selectionLimit} onChange={() => toggle(question, option.id)} /> <strong>{option.id}.</strong> {option.label}</label> })}
-    </article> })}</section>
+  if (session) {
+    const answeredCount = Object.values(session.answers).filter((answer) => answer.length > 0).length
+    return <section className="exam-session"><div className="page-heading"><div><p className="eyebrow">{session.mode === 'timed' ? `Time remaining: ${Math.floor(remainingSeconds / 60)}:${String(remainingSeconds % 60).padStart(2, '0')}` : `Question ${session.currentQuestionIndex + 1} of ${session.questions.length}`}</p><h1>{session.mode === 'timed' ? '75-question practice exam' : 'Question-by-question practice'}</h1><p className="helper">{answeredCount}/{session.questions.length} answered · {session.flaggedQuestionIds.length} flagged for review · Progress saves automatically</p></div><div className="actions"><button type="button" onClick={() => { if (window.confirm('Discard this practice session? Your answers will not be scored.')) { setSessionState(null); onExamChange(undefined) } }}>Discard session</button>{session.mode === 'timed' && <button type="button" className="primary" onClick={submit}>Submit answers</button>}</div></div>
+      {session.questions.map((question, index) => {
+        if (session.mode === 'study' && index !== session.currentQuestionIndex) return null
+        const selected = session.answers[question.id] ?? []
+        const selectionLimit = question.correctOptionIds.length
+        const revealed = session.revealedQuestionIds.includes(question.id)
+        const correct = answersAreCorrect(selected, question.correctOptionIds)
+        return <article className={`question-card${revealed ? correct ? ' correct' : ' incorrect' : ''}`} key={question.id}><div className="question-heading"><div><p className="eyebrow">{question.subjectArea}</p><h2>{index + 1}. {question.prompt}</h2></div><button type="button" className={session.flaggedQuestionIds.includes(question.id) ? 'flagged' : ''} onClick={() => toggleFlag(question.id)} aria-pressed={session.flaggedQuestionIds.includes(question.id)}>{session.flaggedQuestionIds.includes(question.id) ? 'Flagged for review' : 'Flag for review'}</button></div><p className="helper">{selectionLimit === 1 ? 'Choose one answer.' : `Choose ${selectionLimit} answers.`}</p>
+          {question.options.map((option) => { const isSelected = selected.includes(option.id); return <label className="option" key={option.id}><input type={selectionLimit === 1 ? 'radio' : 'checkbox'} name={question.id} checked={isSelected} disabled={(session.mode === 'study' && revealed) || (selectionLimit > 1 && !isSelected && selected.length >= selectionLimit)} onChange={() => toggle(question, option.id)} /> <strong>{option.id}.</strong> {option.label}</label> })}
+          {session.mode === 'study' && revealed && <div className="explanation" role="status"><strong>{correct ? 'Correct!' : 'Not quite.'}</strong><p>Correct answer: {question.options.filter((option) => question.correctOptionIds.includes(option.id)).map((option) => `${option.id}. ${option.label}`).join(' ')}</p>{question.explanation && <p>{question.explanation}</p>}</div>}
+          {session.mode === 'study' && <div className="actions"><button type="button" className="primary" disabled={!revealed && selected.length !== selectionLimit} onClick={() => revealed ? nextQuestion() : checkAnswer(question.id)}>{revealed ? index === session.questions.length - 1 ? 'Finish practice' : 'Next question' : 'Check answer'}</button></div>}
+        </article>
+      })}</section>
+  }
 
   if (restoredSession) {
     return <section><div className="page-heading"><div><p className="eyebrow">Unfinished exam</p><h1>Practice exams</h1></div></div>
-      <div className="section-card exam-setup"><h2>You have an exam in progress</h2>
-        <p>Your answers and flagged questions are saved. Continue where you left off, or start a new exam and discard this progress.</p>
+      <div className="section-card exam-setup"><h2>You have a {restoredSession.mode === 'study' ? 'practice session' : 'timed exam'} in progress</h2>
+        <p>Your answers, current question, and flagged questions are saved. Continue where you left off, or start a new session and discard this progress.</p>
         <div className="actions">
-          <button type="button" className="primary" onClick={() => setSession(restoredSession)}>Continue exam</button>
-          <button type="button" onClick={() => { if (window.confirm('Start a new exam? Your unfinished exam and its answers will be discarded.')) start() }}>Start a new exam</button>
+          <button type="button" className="primary" onClick={() => setSession(restoredSession)}>Continue {restoredSession.mode === 'study' ? 'practice' : 'exam'}</button>
+          <button type="button" onClick={() => { if (window.confirm('Start a new timed exam? Your unfinished session and its answers will be discarded.')) start('timed') }}>Start a new timed exam</button>
+          <button type="button" onClick={() => { if (window.confirm('Start question-by-question practice? Your unfinished session and its answers will be discarded.')) start('study') }}>Start question-by-question practice</button>
         </div>
       </div>
     </section>
   }
 
   return <section><div className="page-heading"><div><p className="eyebrow">Cloud Practitioner question bank</p><h1>Practice exams</h1></div></div>
-    <div className="section-card exam-setup"><h2>Generated question-bank exam</h2><p>This creates a randomized, balanced {generatedExamQuestionCount}-question exam from all {questions.length} Cloud Practitioner questions. Every subject area is included when available.</p>
-      <p><strong>90 minutes</strong> · Correct answers and explanations appear only after submission.</p>
-      <button type="button" className="primary" onClick={start}>Start 90-minute exam</button></div>
+    <div className="section-card exam-setup"><h2>Generated question-bank exam</h2><p>Both formats use a randomized, balanced {generatedExamQuestionCount}-question set from all {questions.length} Cloud Practitioner questions. Every subject area is included when available.</p>
+      <div className="exam-mode-grid">
+        <article className="exam-mode-card section-card"><h2>Timed exam</h2><p>Simulate exam conditions. Answer all questions, then review your results and explanations.</p><p><strong>90 minutes</strong> · Answers revealed after submission.</p><button type="button" className="primary" onClick={() => start('timed')}>Start 90-minute exam</button></article>
+        <article className="exam-mode-card section-card"><h2>Question-by-question practice</h2><p>Answer one question at a time and see whether you were right, plus the explanation, before moving on.</p><p><strong>Untimed</strong> · Feedback after every answer.</p><button type="button" className="primary" onClick={() => start('study')}>Start question-by-question practice</button></article>
+      </div>
+    </div>
   </section>
 }
 
@@ -439,7 +493,7 @@ function ExamResults({ attempt, questions, onBack }: { attempt: ExamAttempt; que
   const subjectAreas = [...new Set(questions.map((question) => question.subjectArea))].sort()
   const reviewedQuestions = questions.filter((question) => (subjectArea === 'all' || question.subjectArea === subjectArea) && (!flaggedOnly || attempt.flaggedQuestionIds?.includes(question.id)))
   const insights = calculateSubjectAreaInsights(questions, [attempt]).filter((insight) => insight.answered)
-  return <section><div className="hero-panel results"><p className="eyebrow">Results</p><h1>{attempt.score}/{attempt.total} correct</h1><p>{Math.round((attempt.score / attempt.total) * 100)}% · {attempt.flaggedQuestionIds?.length ?? 0} questions flagged during the exam.</p><button type="button" onClick={onBack}>Back to practice exams</button></div>
+  return <section><div className="hero-panel results"><p className="eyebrow">{attempt.mode === 'study' ? 'Practice results' : 'Exam results'}</p><h1>{attempt.score}/{attempt.total} correct</h1><p>{Math.round((attempt.score / attempt.total) * 100)}% · {attempt.flaggedQuestionIds?.length ?? 0} questions flagged during this session.</p><button type="button" onClick={onBack}>Back to practice exams</button></div>
     <section className="section-card"><h2>Subject-area performance</h2><div className="insight-grid">{insights.map((insight) => <div key={insight.subjectArea}><strong>{Math.round((insight.accuracy ?? 0) * 100)}%</strong><span>{insight.subjectArea} · {insight.answered} questions</span></div>)}</div></section>
     <div className="filters review-filters"><label>Review subject area<select value={subjectArea} onChange={(event) => setSubjectArea(event.target.value)}><option value="all">All subject areas</option>{subjectAreas.map((area) => <option key={area} value={area}>{area}</option>)}</select></label><label className="check"><input type="checkbox" checked={flaggedOnly} onChange={(event) => setFlaggedOnly(event.target.checked)} /> Flagged questions only</label></div>
     <p className="helper">Showing {reviewedQuestions.length} questions.</p>
