@@ -61,7 +61,11 @@ legend { color: var(--label); font-size: .9rem; font-weight: 700; margin-bottom:
 .rating-actions button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 button:disabled { opacity: .55; cursor: not-allowed; }
 .flashcard { overflow-wrap: anywhere; }
-.exam-setup { display: grid; gap: 1rem; max-width: 650px; }
+.exam-setup { display: grid; gap: 1rem; max-width: none; }
+.exam-mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 1rem; }
+.exam-mode-card { display: grid; align-content: start; gap: .5rem; }
+.exam-mode-card h2, .exam-mode-card p { margin-bottom: 0; }
+.exam-mode-card button { justify-self: start; margin-top: .5rem; }
 .exam-setup > label:first-child { display: grid; gap: .4rem; font-weight: 700; }
 .question-card { padding: 1.25rem; margin-bottom: 1rem; min-width: 0; }
 .question-heading { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }

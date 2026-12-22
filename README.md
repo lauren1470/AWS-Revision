@@ -10,6 +10,7 @@ A private, local-first study workspace for AWS certifications. The first seed ba
 - Flashcard sessions with category selection, optional shuffle, Previous/Next navigation, and **Again**, **Good**, and **Easy** ratings. Ratings advance automatically; Next skips unrated cards. A progress bar tracks rated and skipped cards separately from card position.
 - Flashcard completion summaries with full-set restart and separate review rounds for **Again** or skipped cards. Revising a rating within a round replaces it without double-counting lifetime reviews.
 - Randomized 90-minute, 75-question exams balanced across all tagged Cloud Practitioner subject areas, with flags for later review, multi-answer support, deferred answer review, explanations, and result history.
+- An untimed question-by-question practice mode that reveals correctness and explanations immediately after each answer.
 - Question-bank coverage and subject-area performance insights so you can identify areas needing more revision.
 - Browser-local IndexedDB storage, plus full JSON backup export and restore.
 - Colour themes (Blue, Pink, Purple, Green, Dark), selectable in **Settings → Theme**.
@@ -69,7 +70,7 @@ All user-added terminology, category assignments, flashcard ratings, and practic
 
 - **Flashcard sessions resume.** Each certification has its own saved session, including its card order, position, category, shuffle setting, ratings, and skips. Return to **Flashcards** to continue or start a new session. Starting over keeps ratings already recorded. Completed sessions reopen their summary. Deleted cards are removed from saved sessions with a notification; existing review history is preserved.
 - **Flashcard shortcuts.** Use Space to flip, Left/Right arrows to navigate, and 1/2/3 to rate Again/Good/Easy after revealing the definition. Controls show the shortcuts. Shortcuts do not intercept typing; Space on a focused button performs that button's normal action. Moving between cards always returns to the term side.
-- **In-progress exams resume.** Answers and flags are saved as you go. If you close or refresh mid-exam, the exam reopens when you return to **Practice exams**. The 90-minute timer keeps running in real time, so an exam whose time has expired is submitted automatically.
+- **In-progress exams and practice sessions resume.** Answers, flags, and (for question-by-question practice) the current question and revealed answers are saved as you go. If you close or refresh, the session reopens when you return to **Practice exams**. The 90-minute exam timer keeps running in real time, so an exam whose time has expired is submitted automatically.
 - **Persistent storage.** On startup the app asks the browser for persistent storage so your data is not evicted when disk space is low. **Settings** shows whether it was granted.
 - **Use the same address.** Browser storage is tied to the exact URL origin. `http://localhost:5173` and `http://127.0.0.1:5173` (or a different port) are separate stores.
 - **Avoid private/incognito windows.** Their storage is deleted when the window closes.

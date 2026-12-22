@@ -47,6 +47,8 @@ export interface Question {
   subjectArea: string
 }
 
+export type ExamMode = 'timed' | 'study'
+
 export interface PracticeExam {
   id: string
   certificationId: string
@@ -80,6 +82,7 @@ export interface ExamAttempt {
   id: string
   certificationId: string
   examId?: string
+  mode?: ExamMode
   questionIds: string[]
   answers: Record<string, string[]>
   startedAt: string
@@ -115,10 +118,13 @@ export const themes: { id: ThemeId; name: string; swatch: string }[] = [
 
 export interface InProgressExam {
   certificationId: string
+  mode?: ExamMode
   questionIds: string[]
   answers: Record<string, string[]>
   flaggedQuestionIds: string[]
   startedAt: string
+  currentQuestionIndex?: number
+  revealedQuestionIds?: string[]
 }
 
 export const cloudPractitionerCertification: Certification = {
